@@ -1,6 +1,6 @@
 <?php
 /**
- * Vista Gestione Utenti
+ * Vista Gestione Utenti - VERSIONE CORRETTA
  *
  * @package AreaRiservata
  * @since 1.0.0
@@ -11,11 +11,20 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+// ✅ FIX: Assicura che le funzioni admin siano caricate
+if (!function_exists('wp_count_users')) {
+    require_once(ABSPATH . 'wp-admin/includes/user.php');
+}
+
 // Gestione filtri e paginazione
 $current_level_filter = isset($_GET['level']) ? sanitize_text_field($_GET['level']) : '';
 $search_term = isset($_GET['s']) ? sanitize_text_field($_GET['s']) : '';
 $paged = isset($_GET['paged']) ? max(1, intval($_GET['paged'])) : 1;
 $per_page = 20;
+
+// ✅ Ottieni conteggio totale utenti in modo sicuro
+$user_count_data = wp_count_users();
+$total_users_count = isset($user_count_data['total_users']) ? $user_count_data['total_users'] : 0;
 
 // Gestione bulk actions
 $message = '';
@@ -32,9 +41,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['bulk_action']) && wp_
             $updated_count = 0;
             
             foreach ($selected_users as $user_id) {
-                if (area_riservata_assign_user_level($user_id, $assigned_level)) {
-                    $updated_count++;
+                if ($level_id === 'none') {
+                    delete_user_meta($user_id, 'area_riservata_level');
+                } else {
+                    update_user_meta($user_id, 'area_riservata_level', $assigned_level);
                 }
+                $updated_count++;
             }
             
             if ($level_id === 'none') {
@@ -93,34 +105,27 @@ $total_users = $users_query->get_total();
 // Ottieni conteggi per filtri
 $levels = area_riservata_get_levels();
 $level_counts = array();
+
+// ✅ Usa query ottimizzate per i conteggi
+global $wpdb;
 foreach ($levels as $level_id => $level_name) {
-    $count_query = new WP_User_Query(array(
-        'meta_key' => 'area_riservata_level',
-        'meta_value' => $level_id,
-        'count_total' => true,
-        'fields' => 'ID'
+    $count = $wpdb->get_var($wpdb->prepare(
+        "SELECT COUNT(*) FROM {$wpdb->usermeta} 
+         WHERE meta_key = 'area_riservata_level' 
+         AND meta_value = %s",
+        $level_id
     ));
-    $level_counts[$level_id] = $count_query->get_total();
+    $level_counts[$level_id] = intval($count);
 }
 
 // Conta utenti senza livello
-$no_level_query = new WP_User_Query(array(
-    'meta_query' => array(
-        'relation' => 'OR',
-        array(
-            'key' => 'area_riservata_level',
-            'compare' => 'NOT EXISTS'
-        ),
-        array(
-            'key' => 'area_riservata_level',
-            'value' => '',
-            'compare' => '='
-        )
-    ),
-    'count_total' => true,
-    'fields' => 'ID'
-));
-$no_level_count = $no_level_query->get_total();
+$no_level_count = $wpdb->get_var(
+    "SELECT COUNT(u.ID) FROM {$wpdb->users} u
+     LEFT JOIN {$wpdb->usermeta} um ON u.ID = um.user_id 
+     AND um.meta_key = 'area_riservata_level'
+     WHERE um.meta_value IS NULL OR um.meta_value = ''"
+);
+$no_level_count = intval($no_level_count);
 
 $total_pages = ceil($total_users / $per_page);
 ?>
@@ -134,13 +139,52 @@ $total_pages = ceil($total_users / $per_page);
 
     <?php echo $message; ?>
 
+    <!-- Statistiche rapide -->
+    <div class="area-riservata-stats" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 15px; margin: 20px 0;">
+        <div class="stat-card" style="background: #fff; padding: 15px; border: 1px solid #ccd0d4; border-radius: 4px; text-align: center;">
+            <div class="stat-number" style="font-size: 2em; font-weight: bold; color: #0073aa; margin-bottom: 5px;">
+                <?php echo number_format_i18n($total_users_count); ?>
+            </div>
+            <div class="stat-label" style="color: #666; font-size: 12px; text-transform: uppercase;">
+                <?php esc_html_e('Totale Utenti', 'area-riservata'); ?>
+            </div>
+        </div>
+        
+        <div class="stat-card" style="background: #fff; padding: 15px; border: 1px solid #ccd0d4; border-radius: 4px; text-align: center;">
+            <div class="stat-number" style="font-size: 2em; font-weight: bold; color: #46b450; margin-bottom: 5px;">
+                <?php echo number_format_i18n(array_sum($level_counts)); ?>
+            </div>
+            <div class="stat-label" style="color: #666; font-size: 12px; text-transform: uppercase;">
+                <?php esc_html_e('Con Accesso', 'area-riservata'); ?>
+            </div>
+        </div>
+        
+        <div class="stat-card" style="background: #fff; padding: 15px; border: 1px solid #ccd0d4; border-radius: 4px; text-align: center;">
+            <div class="stat-number" style="font-size: 2em; font-weight: bold; color: #dc3232; margin-bottom: 5px;">
+                <?php echo number_format_i18n($no_level_count); ?>
+            </div>
+            <div class="stat-label" style="color: #666; font-size: 12px; text-transform: uppercase;">
+                <?php esc_html_e('Senza Accesso', 'area-riservata'); ?>
+            </div>
+        </div>
+        
+        <div class="stat-card" style="background: #fff; padding: 15px; border: 1px solid #ccd0d4; border-radius: 4px; text-align: center;">
+            <div class="stat-number" style="font-size: 2em; font-weight: bold; color: #f39c12; margin-bottom: 5px;">
+                <?php echo count($levels); ?>
+            </div>
+            <div class="stat-label" style="color: #666; font-size: 12px; text-transform: uppercase;">
+                <?php esc_html_e('Livelli Attivi', 'area-riservata'); ?>
+            </div>
+        </div>
+    </div>
+
     <!-- Filtri utenti -->
     <ul class="subsubsub">
         <li class="all">
             <a href="<?php echo admin_url('admin.php?page=area-riservata-users'); ?>" 
                <?php echo empty($current_level_filter) && !isset($_GET['no_level']) ? 'class="current"' : ''; ?>>
                 <?php esc_html_e('Tutti', 'area-riservata'); ?>
-                <span class="count">(<?php echo wp_count_users()['total_users']; ?>)</span>
+                <span class="count">(<?php echo number_format_i18n($total_users_count); ?>)</span>
             </a> |
         </li>
 
@@ -149,7 +193,7 @@ $total_pages = ceil($total_users / $per_page);
             <a href="<?php echo admin_url('admin.php?page=area-riservata-users&level=' . urlencode($level_id)); ?>"
                <?php echo $current_level_filter === $level_id ? 'class="current"' : ''; ?>>
                 <?php echo esc_html($level_name); ?>
-                <span class="count">(<?php echo $level_counts[$level_id]; ?>)</span>
+                <span class="count">(<?php echo number_format_i18n($level_counts[$level_id]); ?>)</span>
             </a> |
         </li>
         <?php endforeach; ?>
@@ -158,7 +202,7 @@ $total_pages = ceil($total_users / $per_page);
             <a href="<?php echo admin_url('admin.php?page=area-riservata-users&no_level=1'); ?>"
                <?php echo isset($_GET['no_level']) ? 'class="current"' : ''; ?>>
                 <?php esc_html_e('Senza accesso', 'area-riservata'); ?>
-                <span class="count">(<?php echo $no_level_count; ?>)</span>
+                <span class="count">(<?php echo number_format_i18n($no_level_count); ?>)</span>
             </a>
         </li>
     </ul>
@@ -216,18 +260,26 @@ $total_pages = ceil($total_users / $per_page);
 
         <?php if (empty($users)): ?>
             <div class="no-users-message">
-                <div style="text-align: center; padding: 40px; background: #f9f9f9; border: 1px dashed #ddd; margin: 20px 0;">
+                <div style="text-align: center; padding: 40px; background: #f9f9f9; border: 1px dashed #ddd; margin: 20px 0; border-radius: 8px;">
                     <span class="dashicons dashicons-admin-users" style="font-size: 48px; color: #ddd; margin-bottom: 15px;"></span>
                     
                     <?php if ($search_term): ?>
-                        <h3><?php esc_html_e('Nessun utente trovato', 'area-riservata'); ?></h3>
-                        <p><?php printf(__('La ricerca per "%s" non ha prodotto risultati.', 'area-riservata'), esc_html($search_term)); ?></p>
+                        <h3 style="color: #666; margin-bottom: 10px;"><?php esc_html_e('Nessun utente trovato', 'area-riservata'); ?></h3>
+                        <p style="color: #999;"><?php printf(__('La ricerca per "%s" non ha prodotto risultati.', 'area-riservata'), '<strong>' . esc_html($search_term) . '</strong>'); ?></p>
+                        <p>
+                            <a href="<?php echo admin_url('admin.php?page=area-riservata-users'); ?>" class="button">
+                                <?php esc_html_e('Rimuovi filtri', 'area-riservata'); ?>
+                            </a>
+                        </p>
                     <?php elseif ($current_level_filter): ?>
-                        <h3><?php esc_html_e('Nessun utente con questo livello', 'area-riservata'); ?></h3>
-                        <p><?php printf(__('Non ci sono utenti con il livello "%s".', 'area-riservata'), esc_html($levels[$current_level_filter])); ?></p>
+                        <h3 style="color: #666; margin-bottom: 10px;"><?php esc_html_e('Nessun utente con questo livello', 'area-riservata'); ?></h3>
+                        <p style="color: #999;"><?php printf(__('Non ci sono utenti con il livello "%s".', 'area-riservata'), '<strong>' . esc_html($levels[$current_level_filter]) . '</strong>'); ?></p>
+                    <?php elseif (isset($_GET['no_level'])): ?>
+                        <h3 style="color: #666; margin-bottom: 10px;"><?php esc_html_e('Tutti gli utenti hanno un livello', 'area-riservata'); ?></h3>
+                        <p style="color: #999;"><?php esc_html_e('Ottimo! Tutti i tuoi utenti hanno un livello di accesso assegnato.', 'area-riservata'); ?></p>
                     <?php else: ?>
-                        <h3><?php esc_html_e('Nessun utente registrato', 'area-riservata'); ?></h3>
-                        <p><?php esc_html_e('Non ci sono ancora utenti registrati nel sistema.', 'area-riservata'); ?></p>
+                        <h3 style="color: #666; margin-bottom: 10px;"><?php esc_html_e('Nessun utente registrato', 'area-riservata'); ?></h3>
+                        <p style="color: #999;"><?php esc_html_e('Non ci sono ancora utenti registrati nel sistema.', 'area-riservata'); ?></p>
                     <?php endif; ?>
                 </div>
             </div>
@@ -260,13 +312,20 @@ $total_pages = ceil($total_users / $per_page);
                 </thead>
                 <tbody>
                     <?php foreach ($users as $user): 
-                        $user_level = area_riservata_get_user_level($user->ID);
+                        $user_level = AreaRiservata_Permissions::get_user_level($user->ID);
                         $user_roles = implode(', ', $user->roles);
-                        $accessible_content = 0;
                         
+                        // ✅ Conta contenuti accessibili in modo ottimizzato
+                        $accessible_content = 0;
                         if ($user_level) {
-                            $content_query = area_riservata_get_protected_content($user_level, array('posts_per_page' => -1));
-                            $accessible_content = $content_query->found_posts;
+                            $accessible_content = intval($wpdb->get_var($wpdb->prepare(
+                                "SELECT COUNT(*) FROM {$wpdb->postmeta} pm
+                                 INNER JOIN {$wpdb->posts} p ON pm.post_id = p.ID
+                                 WHERE pm.meta_key = '_area_riservata_levels'
+                                 AND pm.meta_value LIKE %s
+                                 AND p.post_status = 'publish'",
+                                '%"' . $wpdb->esc_like($user_level) . '"%'
+                            )));
                         }
                     ?>
                     <tr>
@@ -327,8 +386,8 @@ $total_pages = ceil($total_users / $per_page);
                         
                         <td class="posts column-posts" data-colname="<?php esc_attr_e('Contenuti Accessibili', 'area-riservata'); ?>">
                             <?php if ($accessible_content > 0): ?>
-                                <a href="<?php echo admin_url('admin.php?page=area-riservata-content&level=' . urlencode($user_level)); ?>">
-                                    <?php echo $accessible_content; ?>
+                                <a href="<?php echo admin_url('edit.php?area_riservata_filter=level_' . urlencode($user_level)); ?>">
+                                    <?php echo number_format_i18n($accessible_content); ?>
                                 </a>
                             <?php else: ?>
                                 <span class="count-zero">0</span>
@@ -371,6 +430,47 @@ $total_pages = ceil($total_users / $per_page);
     </form>
 </div>
 
+<script>
+jQuery(document).ready(function($) {
+    // Gestione select all
+    $('#cb-select-all-1').on('change', function() {
+        $('input[name="users[]"]').prop('checked', this.checked);
+    });
+    
+    // Aggiorna select all quando cambiano le checkbox individuali
+    $('input[name="users[]"]').on('change', function() {
+        var total = $('input[name="users[]"]').length;
+        var checked = $('input[name="users[]"]:checked').length;
+        $('#cb-select-all-1').prop('checked', total === checked);
+    });
+    
+    // Conferma azioni bulk
+    $('input[name="doaction"]').on('click', function(e) {
+        var action = $(this).prev('select').val();
+        var selected = $('input[name="users[]"]:checked').length;
+        
+        if (action && selected === 0) {
+            e.preventDefault();
+            alert('<?php esc_js_e("Seleziona almeno un utente per continuare.", "area-riservata"); ?>');
+            return false;
+        }
+        
+        if (action && selected > 0) {
+            var actionText = $(this).prev('select').find(':selected').text();
+            var confirmMessage = '<?php esc_js_e("Applicare l\'azione", "area-riservata"); ?>' + 
+                               ' "' + actionText + '" ' + 
+                               '<?php esc_js_e("a", "area-riservata"); ?> ' + selected + 
+                               ' <?php esc_js_e("utenti selezionati?", "area-riservata"); ?>';
+            
+            if (!confirm(confirmMessage)) {
+                e.preventDefault();
+                return false;
+            }
+        }
+    });
+});
+</script>
+
 <style>
 .level-badge {
     background: #0073aa;
@@ -409,6 +509,10 @@ $total_pages = ceil($total_users / $per_page);
     margin: 10px 0;
 }
 
+.area-riservata-stats {
+    margin: 20px 0;
+}
+
 @media (max-width: 782px) {
     .level-badge {
         font-size: 11px;
@@ -418,6 +522,17 @@ $total_pages = ceil($total_users / $per_page);
     .search-form {
         float: none;
         margin: 15px 0;
+    }
+    
+    .area-riservata-stats {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+    }
+}
+
+@media (max-width: 480px) {
+    .area-riservata-stats {
+        grid-template-columns: 1fr;
     }
 }
 </style>
