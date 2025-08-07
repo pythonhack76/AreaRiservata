@@ -3,7 +3,7 @@
  * Plugin Name: Area Riservata
  * Plugin URI: https://wordpress.org/plugins/area-riservata/
  * Description: Crea aree riservate nel tuo sito WordPress tramite livelli di accesso personalizzati. Proteggi pagine, post e contenuti con sistema di permessi utente.
- * Version: 1.0.0
+ * Version: 1.0.3
  * Author: Luca Rulvoni
  * Author URI: https://posizionamentoweb.com
  * Text Domain: area-riservata
@@ -25,7 +25,7 @@ if (!defined('ABSPATH')) {
 
 // Definisce le costanti del plugin
 if (!defined('AREA_RISERVATA_VERSION')) {
-    define('AREA_RISERVATA_VERSION', '1.0.0');
+    define('AREA_RISERVATA_VERSION', '1.0.3');
 }
 if (!defined('AREA_RISERVATA_PLUGIN_DIR')) {
     define('AREA_RISERVATA_PLUGIN_DIR', plugin_dir_path(__FILE__));

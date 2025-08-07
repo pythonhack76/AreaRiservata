@@ -16,6 +16,11 @@ if (!function_exists('wp_count_users')) {
     require_once(ABSPATH . 'wp-admin/includes/user.php');
 }
 
+// ✅ FIX: Assicura che le funzioni del plugin siano caricate
+if (!function_exists('area_riservata_get_levels')) {
+    require_once AREA_RISERVATA_PLUGIN_DIR . 'includes/functions.php';
+}
+
 // Gestione filtri e paginazione
 $current_level_filter = isset($_GET['level']) ? sanitize_text_field($_GET['level']) : '';
 $search_term = isset($_GET['s']) ? sanitize_text_field($_GET['s']) : '';

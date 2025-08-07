@@ -1,6 +1,6 @@
 <?php
 /**
- * Vista principale - Gestione Livelli
+ * Vista Impostazioni
  *
  * @package AreaRiservata
  * @since 1.0.0
@@ -11,256 +11,422 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-// Gestione form
-$message = '';
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (isset($_POST['add_level']) && wp_verify_nonce($_POST['_wpnonce'], 'add_level')) {
-        $level_name = sanitize_text_field($_POST['level_name']);
-        $level_id = area_riservata_generate_level_id($level_name);
-        
-        if (area_riservata_create_level($level_id, $level_name)) {
-            $message = '<div class="notice notice-success"><p>' . 
-                      sprintf(__('Livello "%s" creato con successo!', 'area-riservata'), esc_html($level_name)) . 
-                      '</p></div>';
-        } else {
-            $message = '<div class="notice notice-error"><p>' . 
-                      __('Errore nella creazione del livello. Potrebbe già esistere.', 'area-riservata') . 
-                      '</p></div>';
-        }
-    }
+// ✅ FIX: Assicura che le funzioni siano caricate
+if (!function_exists('area_riservata_get_option')) {
+    require_once AREA_RISERVATA_PLUGIN_DIR . 'includes/functions.php';
 }
 
+if (!function_exists('wp_count_users')) {
+    require_once(ABSPATH . 'wp-admin/includes/user.php');
+}
+
+// Ottieni le opzioni correnti
+$options = area_riservata_get_option();
 $levels = area_riservata_get_levels();
-$stats = area_riservata_get_stats();
 ?>
 
 <div class="wrap">
-    <h1 class="wp-heading-inline">
-        <?php esc_html_e('Gestione Livelli di Accesso', 'area-riservata'); ?>
-    </h1>
-    
-    <?php if (!empty($levels)): ?>
-        <a href="#add-level" class="page-title-action"><?php esc_html_e('Aggiungi Nuovo', 'area-riservata'); ?></a>
-    <?php endif; ?>
+    <h1><?php esc_html_e('Impostazioni Area Riservata', 'area-riservata'); ?></h1>
 
-    <hr class="wp-header-end">
+    <?php settings_errors('area_riservata'); ?>
 
-    <?php echo $message; ?>
+    <form method="post" action="">
+        <?php wp_nonce_field('area_riservata_settings'); ?>
 
-    <?php if (empty($levels)): ?>
-        <!-- Messaggio di benvenuto per primo utilizzo -->
-        <div class="welcome-panel">
-            <div class="welcome-panel-content">
-                <h2><?php esc_html_e('Benvenuto in Area Riservata!', 'area-riservata'); ?></h2>
-                <p class="about-description">
-                    <?php esc_html_e('Crea il tuo primo livello di accesso per iniziare a proteggere i contenuti del tuo sito.', 'area-riservata'); ?>
-                </p>
-                <div class="welcome-panel-column-container">
-                    <div class="welcome-panel-column">
-                        <h3><?php esc_html_e('Primi passi', 'area-riservata'); ?></h3>
-                        <ul>
-                            <li><?php esc_html_e('Crea i tuoi livelli di accesso (es: Clienti, Partner)', 'area-riservata'); ?></li>
-                            <li><?php esc_html_e('Assegna i livelli agli utenti nei loro profili', 'area-riservata'); ?></li>
-                            <li><?php esc_html_e('Proteggi i contenuti con i metabox o shortcode', 'area-riservata'); ?></li>
-                        </ul>
-                    </div>
-                    <div class="welcome-panel-column">
-                        <h3><?php esc_html_e('Esempi di livelli', 'area-riservata'); ?></h3>
-                        <ul>
-                            <li><strong>Clienti</strong> - Per clienti dell'azienda</li>
-                            <li><strong>Partner</strong> - Per partner commerciali</li>
-                            <li><strong>Staff</strong> - Per dipendenti interni</li>
-                            <li><strong>VIP</strong> - Per utenti premium</li>
-                        </ul>
-                    </div>
-                </div>
-            </div>
+        <!-- Impostazioni Generali -->
+        <div class="card">
+            <h2><?php esc_html_e('Impostazioni Generali', 'area-riservata'); ?></h2>
+            
+            <table class="form-table">
+                <tr>
+                    <th scope="row">
+                        <label for="redirect_after_login">
+                            <?php esc_html_e('Redirect dopo il login', 'area-riservata'); ?>
+                        </label>
+                    </th>
+                    <td>
+                        <input type="url" 
+                               id="redirect_after_login" 
+                               name="redirect_after_login" 
+                               value="<?php echo esc_attr($options['redirect_after_login']); ?>" 
+                               class="regular-text">
+                        <p class="description">
+                            <?php esc_html_e('URL dove reindirizzare gli utenti dopo il login. Lascia vuoto per la homepage.', 'area-riservata'); ?>
+                        </p>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row">
+                        <?php esc_html_e('Mostra link di login', 'area-riservata'); ?>
+                    </th>
+                    <td>
+                        <fieldset>
+                            <label>
+                                <input type="checkbox" 
+                                       name="show_login_link" 
+                                       value="1" 
+                                       <?php checked($options['show_login_link']); ?>>
+                                <?php esc_html_e('Mostra il link "Accedi" nei messaggi di accesso negato', 'area-riservata'); ?>
+                            </label>
+                        </fieldset>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row">
+                        <label for="custom_denied_message">
+                            <?php esc_html_e('Messaggio personalizzato', 'area-riservata'); ?>
+                        </label>
+                    </th>
+                    <td>
+                        <textarea id="custom_denied_message" 
+                                  name="custom_denied_message" 
+                                  rows="3" 
+                                  class="large-text"><?php echo esc_textarea($options['custom_denied_message']); ?></textarea>
+                        <p class="description">
+                            <?php esc_html_e('Messaggio da mostrare quando l\'accesso è negato. Lascia vuoto per il messaggio predefinito.', 'area-riservata'); ?>
+                        </p>
+                    </td>
+                </tr>
+            </table>
         </div>
-    <?php endif; ?>
 
-    <div id="col-container" class="wp-clearfix">
-        <div id="col-left">
-            <div class="col-wrap">
-                <div class="form-wrap">
-                    <h2><?php esc_html_e('Aggiungi Nuovo Livello', 'area-riservata'); ?></h2>
-                    
-                    <form id="add-new-level-form" method="post" action="" class="validate">
-                        <?php wp_nonce_field('add_level'); ?>
-                        
-                        <div class="form-field form-required">
-                            <label for="level_name"><?php esc_html_e('Nome del Livello', 'area-riservata'); ?></label>
-                            <input name="level_name" id="level_name" type="text" value="" size="40" aria-required="true" 
-                                   placeholder="<?php esc_attr_e('Es: Clienti Premium', 'area-riservata'); ?>" />
+        <!-- Impostazioni Avanzate -->
+        <div class="card">
+            <h2><?php esc_html_e('Impostazioni Avanzate', 'area-riservata'); ?></h2>
+            
+            <table class="form-table">
+                <tr>
+                    <th scope="row">
+                        <?php esc_html_e('Logging e Debug', 'area-riservata'); ?>
+                    </th>
+                    <td>
+                        <fieldset>
+                            <label>
+                                <input type="checkbox" 
+                                       name="enable_logging" 
+                                       value="1" 
+                                       <?php checked($options['enable_logging']); ?>>
+                                <?php esc_html_e('Abilita logging degli accessi negati', 'area-riservata'); ?>
+                            </label>
                             <p class="description">
-                                <?php esc_html_e('Scegli un nome descrittivo per il livello di accesso. Sarà visibile agli amministratori.', 'area-riservata'); ?>
+                                <?php esc_html_e('Registra nel log di WordPress quando un utente tenta di accedere a contenuti protetti.', 'area-riservata'); ?>
                             </p>
-                        </div>
-                        
-                        <?php submit_button(__('Aggiungi Nuovo Livello', 'area-riservata'), 'primary', 'add_level'); ?>
-                    </form>
-                </div>
-            </div>
+                        </fieldset>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row">
+                        <?php esc_html_e('Rimozione dati', 'area-riservata'); ?>
+                    </th>
+                    <td>
+                        <fieldset>
+                            <label>
+                                <input type="checkbox" 
+                                       name="remove_data_on_delete" 
+                                       value="1" 
+                                       <?php checked($options['remove_data_on_delete']); ?>>
+                                <?php esc_html_e('Rimuovi tutti i dati quando il plugin viene disinstallato', 'area-riservata'); ?>
+                            </label>
+                            <p class="description">
+                                <strong><?php esc_html_e('Attenzione:', 'area-riservata'); ?></strong>
+                                <?php esc_html_e('Se attivata, questa opzione eliminerà tutti i livelli, le assegnazioni utenti e le restrizioni quando disinstalli il plugin.', 'area-riservata'); ?>
+                            </p>
+                        </fieldset>
+                    </td>
+                </tr>
+            </table>
         </div>
 
-        <div id="col-right">
-            <div class="col-wrap">
-                
-                <?php if (!empty($levels)): ?>
-                <!-- Tabella livelli esistenti -->
-                <div class="form-wrap">
-                    <h2>
-                        <?php esc_html_e('Livelli Esistenti', 'area-riservata'); ?>
-                        <span class="count level-count">(<?php echo count($levels); ?>)</span>
-                    </h2>
-                    
-                    <table class="wp-list-table widefat fixed striped levels-table">
-                        <thead>
-                            <tr>
-                                <th scope="col" class="manage-column column-name">
-                                    <?php esc_html_e('Nome Livello', 'area-riservata'); ?>
-                                </th>
-                                <th scope="col" class="manage-column column-users">
-                                    <?php esc_html_e('Utenti', 'area-riservata'); ?>
-                                </th>
-                                <th scope="col" class="manage-column column-content">
-                                    <?php esc_html_e('Contenuti', 'area-riservata'); ?>
-                                </th>
-                                <th scope="col" class="manage-column column-actions">
-                                    <?php esc_html_e('Azioni', 'area-riservata'); ?>
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($levels as $level_id => $level_name): 
-                                $users_count = count(area_riservata_get_users_by_level($level_id));
-                                $content_query = area_riservata_get_protected_content($level_id, array('posts_per_page' => -1));
-                                $content_count = $content_query->found_posts;
-                            ?>
-                            <tr>
-                                <td class="name column-name">
-                                    <strong><?php echo esc_html($level_name); ?></strong>
-                                    <div class="row-actions">
-                                        <span class="edit">
-                                            <a href="#edit-<?php echo esc_attr($level_id); ?>" class="edit-level" data-level-id="<?php echo esc_attr($level_id); ?>">
-                                                <?php esc_html_e('Modifica', 'area-riservata'); ?>
-                                            </a> | 
-                                        </span>
-                                        <span class="delete">
-                                            <a href="#" class="delete-level level-actions" 
-                                               data-level-id="<?php echo esc_attr($level_id); ?>"
-                                               data-confirm="<?php esc_attr_e('Sei sicuro di voler eliminare questo livello? Tutti gli utenti perderanno questo accesso.', 'area-riservata'); ?>">
-                                                <?php esc_html_e('Elimina', 'area-riservata'); ?>
-                                            </a>
-                                        </span>
-                                    </div>
-                                </td>
-                                <td class="users column-users">
-                                    <?php if ($users_count > 0): ?>
-                                        <a href="<?php echo admin_url('admin.php?page=area-riservata-users&level=' . urlencode($level_id)); ?>">
-                                            <?php echo $users_count; ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="count-0"><?php esc_html_e('0', 'area-riservata'); ?></span>
-                                    <?php endif; ?>
-                                </td>
-                                <td class="content column-content">
-                                    <?php if ($content_count > 0): ?>
-                                        <a href="<?php echo admin_url('admin.php?page=area-riservata-content&level=' . urlencode($level_id)); ?>">
-                                            <?php echo $content_count; ?>
-                                        </a>
-                                    <?php else: ?>
-                                        <span class="count-0"><?php esc_html_e('0', 'area-riservata'); ?></span>
-                                    <?php endif; ?>
-                                </td>
-                                <td class="actions column-actions">
-                                    <button type="button" class="button button-small assign-users" 
-                                            data-level-id="<?php echo esc_attr($level_id); ?>"
-                                            title="<?php esc_attr_e('Assegna utenti in massa', 'area-riservata'); ?>">
-                                        <?php esc_html_e('Assegna Utenti', 'area-riservata'); ?>
-                                    </button>
-                                </td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-                <?php endif; ?>
-
-                <!-- Box statistiche -->
-                <div class="form-wrap">
-                    <h2><?php esc_html_e('Statistiche', 'area-riservata'); ?></h2>
-                    
-                    <div class="stats-grid">
-                        <div class="stat-box">
-                            <div class="stat-number"><?php echo $stats['total_levels']; ?></div>
-                            <div class="stat-label"><?php esc_html_e('Livelli Totali', 'area-riservata'); ?></div>
-                        </div>
-                        
-                        <div class="stat-box">
-                            <div class="stat-number"><?php echo $stats['total_restricted_users']; ?></div>
-                            <div class="stat-label"><?php esc_html_e('Utenti con Accesso', 'area-riservata'); ?></div>
-                        </div>
-                        
-                        <div class="stat-box">
-                            <div class="stat-number"><?php echo $stats['protected_posts']; ?></div>
-                            <div class="stat-label"><?php esc_html_e('Contenuti Protetti', 'area-riservata'); ?></div>
-                        </div>
+        <!-- Statistiche Sistema -->
+        <div class="card">
+            <h2><?php esc_html_e('Statistiche Sistema', 'area-riservata'); ?></h2>
+            
+            <?php
+            // Calcola statistiche
+            $stats = array(
+                'levels_count' => count($levels),
+                'users_with_access' => area_riservata_count_users_by_level(),
+                'protected_content' => area_riservata_count_protected_content(),
+                'total_users' => wp_count_users()['total_users']
+            );
+            $total_users_with_access = array_sum($stats['users_with_access']);
+            ?>
+            
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin: 20px 0;">
+                <div class="stat-box" style="background: #f8f9fa; padding: 20px; border-left: 4px solid #007cba; border-radius: 4px;">
+                    <div class="stat-number" style="font-size: 2.5em; font-weight: bold; color: #007cba; margin-bottom: 5px;">
+                        <?php echo $stats['levels_count']; ?>
+                    </div>
+                    <div class="stat-label" style="color: #666; font-size: 14px;">
+                        <?php esc_html_e('Livelli Configurati', 'area-riservata'); ?>
                     </div>
                 </div>
-
-                <!-- Box aiuto -->
-                <div class="form-wrap">
-                    <h2><?php esc_html_e('Serve Aiuto?', 'area-riservata'); ?></h2>
-                    <p><?php esc_html_e('Consulta la documentazione per guide dettagliate e esempi pratici.', 'area-riservata'); ?></p>
-                    <p>
-                        <a href="<?php echo admin_url('admin.php?page=area-riservata-help'); ?>" class="button">
-                            <?php esc_html_e('Vai alla Documentazione', 'area-riservata'); ?>
-                        </a>
-                    </p>
+                
+                <div class="stat-box" style="background: #f8f9fa; padding: 20px; border-left: 4px solid #46b450; border-radius: 4px;">
+                    <div class="stat-number" style="font-size: 2.5em; font-weight: bold; color: #46b450; margin-bottom: 5px;">
+                        <?php echo $total_users_with_access; ?>
+                    </div>
+                    <div class="stat-label" style="color: #666; font-size: 14px;">
+                        <?php esc_html_e('Utenti con Accesso', 'area-riservata'); ?>
+                    </div>
+                </div>
+                
+                <div class="stat-box" style="background: #f8f9fa; padding: 20px; border-left: 4px solid #f39c12; border-radius: 4px;">
+                    <div class="stat-number" style="font-size: 2.5em; font-weight: bold; color: #f39c12; margin-bottom: 5px;">
+                        <?php echo $stats['protected_content']; ?>
+                    </div>
+                    <div class="stat-label" style="color: #666; font-size: 14px;">
+                        <?php esc_html_e('Contenuti Protetti', 'area-riservata'); ?>
+                    </div>
+                </div>
+                
+                <div class="stat-box" style="background: #f8f9fa; padding: 20px; border-left: 4px solid #dc3545; border-radius: 4px;">
+                    <div class="stat-number" style="font-size: 2.5em; font-weight: bold; color: #dc3545; margin-bottom: 5px;">
+                        <?php echo $stats['total_users'] - $total_users_with_access; ?>
+                    </div>
+                    <div class="stat-label" style="color: #666; font-size: 14px;">
+                        <?php esc_html_e('Utenti Senza Accesso', 'area-riservata'); ?>
+                    </div>
                 </div>
             </div>
+
+            <?php if (!empty($levels)): ?>
+            <h3><?php esc_html_e('Distribuzione per Livello', 'area-riservata'); ?></h3>
+            <table class="widefat striped">
+                <thead>
+                    <tr>
+                        <th><?php esc_html_e('Livello', 'area-riservata'); ?></th>
+                        <th><?php esc_html_e('Utenti Assegnati', 'area-riservata'); ?></th>
+                        <th><?php esc_html_e('Contenuti Protetti', 'area-riservata'); ?></th>
+                        <th><?php esc_html_e('Azioni', 'area-riservata'); ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($levels as $level_id => $level_name): 
+                        $users_count = isset($stats['users_with_access'][$level_id]) ? $stats['users_with_access'][$level_id] : 0;
+                        $content_count = area_riservata_count_protected_content($level_id);
+                    ?>
+                    <tr>
+                        <td><strong><?php echo esc_html($level_name); ?></strong></td>
+                        <td>
+                            <a href="<?php echo admin_url('admin.php?page=area-riservata-users&level=' . urlencode($level_id)); ?>">
+                                <?php echo number_format_i18n($users_count); ?>
+                            </a>
+                        </td>
+                        <td>
+                            <a href="<?php echo admin_url('edit.php?area_riservata_filter=level_' . urlencode($level_id)); ?>">
+                                <?php echo number_format_i18n($content_count); ?>
+                            </a>
+                        </td>
+                        <td>
+                            <a href="<?php echo admin_url('admin.php?page=area-riservata'); ?>" class="button button-small">
+                                <?php esc_html_e('Gestisci', 'area-riservata'); ?>
+                            </a>
+                        </td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+            <?php endif; ?>
         </div>
-    </div>
+
+        <!-- Manutenzione Sistema -->
+        <div class="card">
+            <h2><?php esc_html_e('Manutenzione Sistema', 'area-riservata'); ?></h2>
+            
+            <table class="form-table">
+                <tr>
+                    <th scope="row">
+                        <?php esc_html_e('Pulizia Database', 'area-riservata'); ?>
+                    </th>
+                    <td>
+                        <p class="description">
+                            <?php esc_html_e('Rimuove dati orfani e ottimizza il database del plugin.', 'area-riservata'); ?>
+                        </p>
+                        <button type="button" class="button" id="cleanup-database">
+                            <?php esc_html_e('Avvia Pulizia', 'area-riservata'); ?>
+                        </button>
+                        <span id="cleanup-result" style="margin-left: 10px;"></span>
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row">
+                        <?php esc_html_e('Export/Import', 'area-riservata'); ?>
+                    </th>
+                    <td>
+                        <p class="description">
+                            <?php esc_html_e('Esporta o importa la configurazione del plugin.', 'area-riservata'); ?>
+                        </p>
+                        <p>
+                            <a href="<?php echo admin_url('admin.php?page=area-riservata-settings&action=export'); ?>" 
+                               class="button">
+                                <?php esc_html_e('Esporta Configurazione', 'area-riservata'); ?>
+                            </a>
+                            <button type="button" class="button" id="import-config">
+                                <?php esc_html_e('Importa Configurazione', 'area-riservata'); ?>
+                            </button>
+                        </p>
+                        <input type="file" id="import-file" style="display: none;" accept=".json">
+                    </td>
+                </tr>
+
+                <tr>
+                    <th scope="row">
+                        <?php esc_html_e('Reset Completo', 'area-riservata'); ?>
+                    </th>
+                    <td>
+                        <p class="description">
+                            <strong style="color: #dc3545;"><?php esc_html_e('ATTENZIONE:', 'area-riservata'); ?></strong>
+                            <?php esc_html_e('Questa azione eliminerà tutti i livelli, le assegnazioni utenti e le restrizioni. Non può essere annullata.', 'area-riservata'); ?>
+                        </p>
+                        <button type="button" class="button button-secondary" id="reset-all-data">
+                            <?php esc_html_e('Reset Completo', 'area-riservata'); ?>
+                        </button>
+                    </td>
+                </tr>
+            </table>
+        </div>
+
+        <?php submit_button(__('Salva Impostazioni', 'area-riservata'), 'primary', 'save_settings'); ?>
+    </form>
 </div>
 
+<script>
+jQuery(document).ready(function($) {
+    // Pulizia database
+    $('#cleanup-database').on('click', function() {
+        var $button = $(this);
+        var $result = $('#cleanup-result');
+        
+        $button.prop('disabled', true).text('<?php esc_js_e("Pulizia in corso...", "area-riservata"); ?>');
+        
+        $.ajax({
+            url: ajaxurl,
+            type: 'POST',
+            data: {
+                action: 'area_riservata_cleanup_database',
+                nonce: '<?php echo wp_create_nonce("area_riservata_admin"); ?>'
+            },
+            success: function(response) {
+                if (response.success) {
+                    $result.html('<span style="color: #46b450;">✓ ' + response.data.message + '</span>');
+                } else {
+                    $result.html('<span style="color: #dc3545;">✗ ' + response.data.message + '</span>');
+                }
+            },
+            error: function() {
+                $result.html('<span style="color: #dc3545;">✗ <?php esc_js_e("Errore durante la pulizia", "area-riservata"); ?></span>');
+            },
+            complete: function() {
+                $button.prop('disabled', false).text('<?php esc_js_e("Avvia Pulizia", "area-riservata"); ?>');
+            }
+        });
+    });
+    
+    // Import configurazione
+    $('#import-config').on('click', function() {
+        $('#import-file').click();
+    });
+    
+    $('#import-file').on('change', function() {
+        var file = this.files[0];
+        if (file) {
+            var reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    var config = JSON.parse(e.target.result);
+                    if (confirm('<?php esc_js_e("Importare questa configurazione? I dati attuali verranno sovrascritti.", "area-riservata"); ?>')) {
+                        // Invia configurazione al server
+                        $.ajax({
+                            url: ajaxurl,
+                            type: 'POST',
+                            data: {
+                                action: 'area_riservata_import_settings',
+                                nonce: '<?php echo wp_create_nonce("area_riservata_admin"); ?>',
+                                settings: JSON.stringify(config)
+                            },
+                            success: function(response) {
+                                if (response.success) {
+                                    alert('<?php esc_js_e("Configurazione importata con successo!", "area-riservata"); ?>');
+                                    location.reload();
+                                } else {
+                                    alert('<?php esc_js_e("Errore durante l\'importazione:", "area-riservata"); ?> ' + response.data.message);
+                                }
+                            }
+                        });
+                    }
+                } catch (e) {
+                    alert('<?php esc_js_e("File di configurazione non valido.", "area-riservata"); ?>');
+                }
+            };
+            reader.readAsText(file);
+        }
+    });
+    
+    // Reset completo
+    $('#reset-all-data').on('click', function() {
+        if (confirm('<?php esc_js_e("ATTENZIONE: Questa azione eliminerà tutti i dati del plugin. Continuare?", "area-riservata"); ?>')) {
+            if (confirm('<?php esc_js_e("Sei VERAMENTE sicuro? Questa azione NON PUÒ essere annullata!", "area-riservata"); ?>')) {
+                var $button = $(this);
+                $button.prop('disabled', true).text('<?php esc_js_e("Reset in corso...", "area-riservata"); ?>');
+                
+                $.ajax({
+                    url: ajaxurl,
+                    type: 'POST',
+                    data: {
+                        action: 'area_riservata_reset_all_data',
+                        nonce: '<?php echo wp_create_nonce("area_riservata_admin"); ?>'
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            alert('<?php esc_js_e("Reset completato con successo!", "area-riservata"); ?>');
+                            location.reload();
+                        } else {
+                            alert('<?php esc_js_e("Errore durante il reset:", "area-riservata"); ?> ' + response.data.message);
+                        }
+                    },
+                    complete: function() {
+                        $button.prop('disabled', false).text('<?php esc_js_e("Reset Completo", "area-riservata"); ?>');
+                    }
+                });
+            }
+        }
+    });
+});
+</script>
+
 <style>
-.stats-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-    gap: 15px;
-    margin: 15px 0;
+.card {
+    background: #fff;
+    border: 1px solid #ccd0d4;
+    border-radius: 4px;
+    padding: 20px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 1px rgba(0,0,0,.04);
+}
+
+.card h2 {
+    margin-top: 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eee;
 }
 
 .stat-box {
-    background: #f7f7f7;
-    padding: 20px;
-    border-radius: 4px;
     text-align: center;
-    border-left: 4px solid #0073aa;
+    transition: transform 0.2s ease;
 }
 
-.stat-number {
-    font-size: 2em;
-    font-weight: bold;
-    color: #0073aa;
-    line-height: 1;
-    margin-bottom: 5px;
+.stat-box:hover {
+    transform: translateY(-2px);
 }
 
-.stat-label {
-    font-size: 0.9em;
-    color: #666;
-}
-
-.count-0 {
-    color: #999;
-}
-
-.level-actions {
-    color: #a00;
-}
-
-.level-actions:hover {
-    color: #dc3232;
+@media (max-width: 768px) {
+    .stat-box {
+        margin-bottom: 15px;
+    }
 }
 </style>

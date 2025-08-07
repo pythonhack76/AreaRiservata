@@ -1,6 +1,6 @@
 <?php
 /**
- * Gestione dell'area amministrativa
+ * Gestione dell'interfaccia amministrativa
  *
  * @package AreaRiservata
  * @since 1.0.0
@@ -42,18 +42,32 @@ class AreaRiservata_Admin {
      * Inizializza gli hook
      */
     private function init_hooks() {
+        // Menu amministrativo
         add_action('admin_menu', array($this, 'add_admin_menu'));
-        add_action('admin_init', array($this, 'register_settings'));
+
+        // Enqueue scripts e styles admin
         add_action('admin_enqueue_scripts', array($this, 'enqueue_admin_assets'));
-        add_action('admin_notices', array($this, 'show_admin_notices'));
-        
+
         // AJAX handlers
         add_action('wp_ajax_area_riservata_delete_level', array($this, 'ajax_delete_level'));
         add_action('wp_ajax_area_riservata_bulk_assign_level', array($this, 'ajax_bulk_assign_level'));
+        add_action('wp_ajax_area_riservata_cleanup_database', array($this, 'ajax_cleanup_database'));
+        add_action('wp_ajax_area_riservata_import_settings', array($this, 'ajax_import_settings'));
+        add_action('wp_ajax_area_riservata_reset_all_data', array($this, 'ajax_reset_all_data'));
+
+        // Azioni bulk per utenti
+        add_filter('bulk_actions-users', array($this, 'add_user_bulk_actions'));
+        add_filter('handle_bulk_actions-users', array($this, 'handle_user_bulk_actions'), 10, 3);
+
+        // Notice amministrative
+        add_action('admin_notices', array($this, 'show_admin_notices'));
+        
+        // Gestione export
+        add_action('admin_init', array($this, 'handle_export_settings'));
     }
 
     /**
-     * Aggiunge le voci di menu nell'admin
+     * Aggiunge il menu amministrativo
      */
     public function add_admin_menu() {
         // Menu principale
@@ -67,7 +81,7 @@ class AreaRiservata_Admin {
             30
         );
 
-        // Sottomenu - Gestione Livelli
+        // Sottomenu: Gestione livelli (stesso della pagina principale)
         add_submenu_page(
             'area-riservata',
             __('Gestione Livelli', 'area-riservata'),
@@ -77,17 +91,7 @@ class AreaRiservata_Admin {
             array($this, 'render_main_page')
         );
 
-        // Sottomenu - Contenuti Protetti
-        add_submenu_page(
-            'area-riservata',
-            __('Contenuti Protetti', 'area-riservata'),
-            __('Contenuti Protetti', 'area-riservata'),
-            'manage_options',
-            'area-riservata-content',
-            array($this, 'render_content_page')
-        );
-
-        // Sottomenu - Utenti
+        // Sottomenu: Gestione utenti
         add_submenu_page(
             'area-riservata',
             __('Gestione Utenti', 'area-riservata'),
@@ -97,7 +101,17 @@ class AreaRiservata_Admin {
             array($this, 'render_users_page')
         );
 
-        // Sottomenu - Impostazioni
+        // Sottomenu: Contenuti protetti
+        add_submenu_page(
+            'area-riservata',
+            __('Contenuti Protetti', 'area-riservata'),
+            __('Contenuti Protetti', 'area-riservata'),
+            'manage_options',
+            'area-riservata-content',
+            array($this, 'render_content_page')
+        );
+
+        // Sottomenu: Impostazioni
         add_submenu_page(
             'area-riservata',
             __('Impostazioni', 'area-riservata'),
@@ -107,10 +121,10 @@ class AreaRiservata_Admin {
             array($this, 'render_settings_page')
         );
 
-        // Sottomenu - Aiuto
+        // Sottomenu: Aiuto
         add_submenu_page(
             'area-riservata',
-            __('Aiuto & Documentazione', 'area-riservata'),
+            __('Aiuto e Documentazione', 'area-riservata'),
             __('Aiuto', 'area-riservata'),
             'manage_options',
             'area-riservata-help',
@@ -119,81 +133,15 @@ class AreaRiservata_Admin {
     }
 
     /**
-     * Registra le impostazioni del plugin
+     * Carica gli asset amministrativi
      */
-    public function register_settings() {
-        // Gruppo di impostazioni principali
-        register_setting(
-            'area_riservata_settings',
-            'area_riservata_options',
-            array($this, 'sanitize_options')
-        );
-
-        // Sezione generale
-        add_settings_section(
-            'area_riservata_general',
-            __('Impostazioni Generali', 'area-riservata'),
-            array($this, 'render_general_section'),
-            'area_riservata_settings'
-        );
-
-        // Campo: Redirect dopo login
-        add_settings_field(
-            'redirect_after_login',
-            __('Redirect dopo login', 'area-riservata'),
-            array($this, 'render_redirect_field'),
-            'area_riservata_settings',
-            'area_riservata_general'
-        );
-
-        // Campo: Mostra link login
-        add_settings_field(
-            'show_login_link',
-            __('Mostra link di login', 'area-riservata'),
-            array($this, 'render_show_login_field'),
-            'area_riservata_settings',
-            'area_riservata_general'
-        );
-
-        // Campo: Messaggio personalizzato
-        add_settings_field(
-            'custom_denied_message',
-            __('Messaggio accesso negato', 'area-riservata'),
-            array($this, 'render_denied_message_field'),
-            'area_riservata_settings',
-            'area_riservata_general'
-        );
-    }
-
-    /**
-     * Sanitizza le opzioni prima del salvataggio
-     *
-     * @param array $input Dati in input
-     * @return array Dati sanitizzati
-     */
-    public function sanitize_options($input) {
-        $sanitized = array();
-
-        $sanitized['redirect_after_login'] = esc_url_raw($input['redirect_after_login']);
-        $sanitized['show_login_link'] = isset($input['show_login_link']) ? 1 : 0;
-        $sanitized['custom_denied_message'] = wp_kses_post($input['custom_denied_message']);
-        $sanitized['remove_data_on_delete'] = isset($input['remove_data_on_delete']) ? 1 : 0;
-
-        return $sanitized;
-    }
-
-    /**
-     * Carica gli asset per l'admin
-     *
-     * @param string $hook_suffix Hook suffix della pagina corrente
-     */
-    public function enqueue_admin_assets($hook_suffix) {
+    public function enqueue_admin_assets($hook) {
         // Carica solo nelle pagine del plugin
-        if (strpos($hook_suffix, 'area-riservata') === false) {
+        if (strpos($hook, 'area-riservata') === false) {
             return;
         }
 
-        // CSS admin
+        // CSS
         wp_enqueue_style(
             'area-riservata-admin',
             AREA_RISERVATA_PLUGIN_URL . 'admin/assets/css/admin.css',
@@ -201,11 +149,11 @@ class AreaRiservata_Admin {
             AREA_RISERVATA_VERSION
         );
 
-        // JavaScript admin
+        // JavaScript
         wp_enqueue_script(
             'area-riservata-admin',
             AREA_RISERVATA_PLUGIN_URL . 'admin/assets/js/admin.js',
-            array('jquery', 'wp-util'),
+            array('jquery'),
             AREA_RISERVATA_VERSION,
             true
         );
@@ -215,259 +163,429 @@ class AreaRiservata_Admin {
             'ajax_url' => admin_url('admin-ajax.php'),
             'nonce' => wp_create_nonce('area_riservata_admin'),
             'strings' => array(
-                'confirmDelete' => __('Sei sicuro di voler eliminare questo livello?', 'area-riservata'),
-                'deleteSuccess' => __('Livello eliminato con successo', 'area-riservata'),
-                'deleteError' => __('Errore durante l\'eliminazione', 'area-riservata'),
-                'saving' => __('Salvataggio in corso...', 'area-riservata'),
+                'confirmDelete' => __('Sei sicuro di voler eliminare questo livello? Questa azione non può essere annullata.', 'area-riservata'),
+                'deleteError' => __('Errore durante l\'eliminazione del livello.', 'area-riservata'),
+                'saving' => __('Salvataggio...', 'area-riservata'),
             )
         ));
-
-        // Enqueue WordPress media se necessario
-        if ($hook_suffix === 'toplevel_page_area-riservata-settings') {
-            wp_enqueue_media();
-        }
-    }
-
-    /**
-     * Mostra notice amministrative
-     */
-    public function show_admin_notices() {
-        // Notice di benvenuto per nuove installazioni
-        if (get_transient('area_riservata_activation_notice')) {
-            ?>
-            <div class="notice notice-success is-dismissible">
-                <p>
-                    <?php esc_html_e('Grazie per aver installato Area Riservata!', 'area-riservata'); ?>
-                    <a href="<?php echo admin_url('admin.php?page=area-riservata'); ?>">
-                        <?php esc_html_e('Inizia configurando i tuoi livelli di accesso', 'area-riservata'); ?>
-                    </a>
-                </p>
-            </div>
-            <?php
-            delete_transient('area_riservata_activation_notice');
-        }
-
-        // Notice se non ci sono livelli configurati
-        $levels = get_option('area_riservata_levels', array());
-        if (empty($levels)) {
-            $screen = get_current_screen();
-            if ($screen && strpos($screen->id, 'area-riservata') !== false) {
-                ?>
-                <div class="notice notice-warning">
-                    <p>
-                        <?php esc_html_e('Non hai ancora configurato nessun livello di accesso.', 'area-riservata'); ?>
-                        <a href="<?php echo admin_url('admin.php?page=area-riservata'); ?>">
-                            <?php esc_html_e('Crea il tuo primo livello', 'area-riservata'); ?>
-                        </a>
-                    </p>
-                </div>
-                <?php
-            }
-        }
     }
 
     /**
      * Renderizza la pagina principale (gestione livelli)
      */
     public function render_main_page() {
-        include AREA_RISERVATA_PLUGIN_DIR . 'admin/views/settings-page.php';
+        // Assicura che le funzioni siano caricate
+        $this->ensure_functions_loaded();
+        
+        // Gestisce l'aggiunta di nuovi livelli
+        if (isset($_POST['add_level']) && wp_verify_nonce($_POST['_wpnonce'], 'add_area_riservata_level')) {
+            $this->handle_add_level();
+        }
+
+        // Carica la vista
+        include AREA_RISERVATA_PLUGIN_DIR . 'admin/views/levels-management.php';
     }
 
     /**
-     * Renderizza la pagina dei contenuti protetti
-     */
-    public function render_content_page() {
-        include AREA_RISERVATA_PLUGIN_DIR . 'admin/views/content-list.php';
-    }
-
-    /**
-     * Renderizza la pagina di gestione utenti
+     * Renderizza la pagina gestione utenti
      */
     public function render_users_page() {
+        // Assicura che le funzioni siano caricate
+        $this->ensure_functions_loaded();
+
         include AREA_RISERVATA_PLUGIN_DIR . 'admin/views/users-page.php';
     }
 
     /**
-     * Renderizza la pagina delle impostazioni
+     * Renderizza la pagina contenuti protetti
      */
-    public function render_settings_page() {
-        include AREA_RISERVATA_PLUGIN_DIR . 'admin/views/settings-options.php';
+    public function render_content_page() {
+        // Assicura che le funzioni siano caricate
+        $this->ensure_functions_loaded();
+        
+        include AREA_RISERVATA_PLUGIN_DIR . 'admin/views/content-list.php';
     }
 
     /**
-     * Renderizza la pagina di aiuto
+     * Renderizza la pagina impostazioni
+     */
+    public function render_settings_page() {
+        // Assicura che le funzioni siano caricate
+        $this->ensure_functions_loaded();
+        
+        // Gestisce il salvataggio delle impostazioni
+        if (isset($_POST['save_settings']) && wp_verify_nonce($_POST['_wpnonce'], 'area_riservata_settings')) {
+            $this->handle_save_settings();
+        }
+
+        include AREA_RISERVATA_PLUGIN_DIR . 'admin/views/settings-page.php';
+    }
+
+    /**
+     * Renderizza la pagina aiuto
      */
     public function render_help_page() {
+        // Assicura che le funzioni siano caricate
+        $this->ensure_functions_loaded();
+        
         include AREA_RISERVATA_PLUGIN_DIR . 'admin/views/help-page.php';
     }
 
     /**
-     * Renderizza la sezione generale delle impostazioni
+     * Assicura che tutte le funzioni necessarie siano caricate
      */
-    public function render_general_section() {
-        echo '<p>' . __('Configura le impostazioni generali per il controllo degli accessi.', 'area-riservata') . '</p>';
+    private function ensure_functions_loaded() {
+        // Carica funzioni admin WordPress se non già caricate
+        if (!function_exists('wp_count_users')) {
+            require_once(ABSPATH . 'wp-admin/includes/user.php');
+        }
+        
+        // Verifica che le funzioni del plugin siano disponibili
+        if (!function_exists('area_riservata_get_levels')) {
+            // Forza il caricamento del file functions.php se non è già stato caricato
+            require_once AREA_RISERVATA_PLUGIN_DIR . 'includes/functions.php';
+        }
     }
 
     /**
-     * Renderizza il campo redirect dopo login
+     * Gestisce l'aggiunta di nuovi livelli
      */
-    public function render_redirect_field() {
-        $options = get_option('area_riservata_options', array());
-        $value = isset($options['redirect_after_login']) ? $options['redirect_after_login'] : home_url();
-        ?>
-        <input 
-            type="url" 
-            name="area_riservata_options[redirect_after_login]" 
-            value="<?php echo esc_attr($value); ?>" 
-            class="regular-text"
-        />
-        <p class="description">
-            <?php esc_html_e('URL dove reindirizzare gli utenti dopo il login (lascia vuoto per la pagina corrente).', 'area-riservata'); ?>
-        </p>
-        <?php
+    private function handle_add_level() {
+        $level_name = sanitize_text_field($_POST['level_name']);
+        $level_description = sanitize_textarea_field($_POST['level_description']);
+
+        if (empty($level_name)) {
+            add_settings_error('area_riservata', 'empty_name', __('Il nome del livello è obbligatorio.', 'area-riservata'));
+            return;
+        }
+
+        $levels = get_option('area_riservata_levels', array());
+        $level_id = sanitize_title($level_name);
+
+        // Controlla se il livello esiste già
+        if (isset($levels[$level_id])) {
+            add_settings_error('area_riservata', 'duplicate_level', __('Un livello con questo nome esiste già.', 'area-riservata'));
+            return;
+        }
+
+        // Aggiunge il nuovo livello
+        $levels[$level_id] = $level_name;
+        update_option('area_riservata_levels', $levels);
+
+        // Salva anche la descrizione se fornita
+        if (!empty($level_description)) {
+            $descriptions = get_option('area_riservata_level_descriptions', array());
+            $descriptions[$level_id] = $level_description;
+            update_option('area_riservata_level_descriptions', $descriptions);
+        }
+
+        add_settings_error('area_riservata', 'level_added', __('Livello aggiunto con successo.', 'area-riservata'), 'updated');
     }
 
     /**
-     * Renderizza il campo mostra link login
+     * Gestisce il salvataggio delle impostazioni
      */
-    public function render_show_login_field() {
-        $options = get_option('area_riservata_options', array());
-        $checked = isset($options['show_login_link']) ? $options['show_login_link'] : 1;
-        ?>
-        <label>
-            <input 
-                type="checkbox" 
-                name="area_riservata_options[show_login_link]" 
-                value="1"
-                <?php checked($checked, 1); ?>
-            />
-            <?php esc_html_e('Mostra link "Effettua il login" nei messaggi di accesso negato', 'area-riservata'); ?>
-        </label>
-        <?php
+    private function handle_save_settings() {
+        $options = area_riservata_get_option();
+
+        // Aggiorna le opzioni
+        $options['redirect_after_login'] = isset($_POST['redirect_after_login']) ? 
+            esc_url_raw($_POST['redirect_after_login']) : home_url();
+        
+        $options['show_login_link'] = isset($_POST['show_login_link']);
+        
+        $options['custom_denied_message'] = isset($_POST['custom_denied_message']) ? 
+            sanitize_textarea_field($_POST['custom_denied_message']) : '';
+        
+        $options['enable_logging'] = isset($_POST['enable_logging']);
+        
+        $options['remove_data_on_delete'] = isset($_POST['remove_data_on_delete']);
+
+        // Salva le opzioni
+        update_option('area_riservata_options', $options);
+
+        add_settings_error('area_riservata', 'settings_saved', __('Impostazioni salvate con successo.', 'area-riservata'), 'updated');
     }
 
     /**
-     * Renderizza il campo messaggio personalizzato
-     */
-    public function render_denied_message_field() {
-        $options = get_option('area_riservata_options', array());
-        $value = isset($options['custom_denied_message']) ? $options['custom_denied_message'] : '';
-        ?>
-        <textarea 
-            name="area_riservata_options[custom_denied_message]" 
-            rows="3" 
-            cols="50" 
-            class="large-text"
-            placeholder="<?php esc_attr_e('Non hai i permessi per visualizzare questo contenuto.', 'area-riservata'); ?>"
-        ><?php echo esc_textarea($value); ?></textarea>
-        <p class="description">
-            <?php esc_html_e('Messaggio personalizzato da mostrare quando l\'accesso viene negato (lascia vuoto per il messaggio predefinito).', 'area-riservata'); ?>
-        </p>
-        <?php
-    }
-
-    /**
-     * AJAX: Elimina un livello
+     * Handler AJAX per eliminazione livelli
      */
     public function ajax_delete_level() {
-        check_ajax_referer('area_riservata_admin', 'nonce');
+        // Verifica nonce
+        if (!wp_verify_nonce($_POST['nonce'], 'area_riservata_admin')) {
+            wp_die(__('Errore di sicurezza.', 'area-riservata'));
+        }
 
+        // Verifica permessi
         if (!current_user_can('manage_options')) {
-            wp_die(__('Permessi insufficienti', 'area-riservata'));
+            wp_die(__('Non hai i permessi per questa azione.', 'area-riservata'));
         }
 
         $level_id = sanitize_text_field($_POST['level_id']);
         $levels = get_option('area_riservata_levels', array());
 
-        if (isset($levels[$level_id])) {
-            unset($levels[$level_id]);
-            update_option('area_riservata_levels', $levels);
-
-            // Rimuove il livello dagli utenti che lo avevano
-            global $wpdb;
-            $wpdb->update(
-                $wpdb->usermeta,
-                array('meta_value' => ''),
-                array('meta_key' => 'area_riservata_level', 'meta_value' => $level_id),
-                array('%s'),
-                array('%s', '%s')
-            );
-
-            wp_send_json_success(array(
-                'message' => __('Livello eliminato con successo', 'area-riservata')
-            ));
-        } else {
-            wp_send_json_error(array(
-                'message' => __('Livello non trovato', 'area-riservata')
-            ));
+        if (!isset($levels[$level_id])) {
+            wp_send_json_error(array('message' => __('Livello non trovato.', 'area-riservata')));
         }
+
+        // Rimuove il livello
+        unset($levels[$level_id]);
+        update_option('area_riservata_levels', $levels);
+
+        // Rimuove anche la descrizione se esiste
+        $descriptions = get_option('area_riservata_level_descriptions', array());
+        if (isset($descriptions[$level_id])) {
+            unset($descriptions[$level_id]);
+            update_option('area_riservata_level_descriptions', $descriptions);
+        }
+
+        // Rimuove il livello da tutti gli utenti
+        global $wpdb;
+        $wpdb->delete(
+            $wpdb->usermeta,
+            array(
+                'meta_key' => 'area_riservata_level',
+                'meta_value' => $level_id
+            ),
+            array('%s', '%s')
+        );
+
+        wp_send_json_success(array('message' => __('Livello eliminato con successo.', 'area-riservata')));
     }
 
     /**
-     * AJAX: Assegnazione in massa dei livelli
+     * Handler AJAX per assegnazione di massa livelli
      */
     public function ajax_bulk_assign_level() {
-        check_ajax_referer('area_riservata_admin', 'nonce');
+        // Verifica nonce
+        if (!wp_verify_nonce($_POST['nonce'], 'area_riservata_admin')) {
+            wp_die(__('Errore di sicurezza.', 'area-riservata'));
+        }
 
-        if (!current_user_can('manage_options')) {
-            wp_die(__('Permessi insufficienti', 'area-riservata'));
+        // Verifica permessi
+        if (!current_user_can('edit_users')) {
+            wp_die(__('Non hai i permessi per questa azione.', 'area-riservata'));
         }
 
         $user_ids = array_map('intval', $_POST['user_ids']);
         $level_id = sanitize_text_field($_POST['level_id']);
 
-        if (empty($user_ids)) {
-            wp_send_json_error(array(
-                'message' => __('Nessun utente selezionato', 'area-riservata')
-            ));
+        $levels = get_option('area_riservata_levels', array());
+        if (!isset($levels[$level_id])) {
+            wp_send_json_error(array('message' => __('Livello non valido.', 'area-riservata')));
         }
 
-        $updated_count = 0;
+        $updated = 0;
         foreach ($user_ids as $user_id) {
             if (update_user_meta($user_id, 'area_riservata_level', $level_id)) {
-                $updated_count++;
+                $updated++;
             }
         }
 
-        wp_send_json_success(array(
-            'message' => sprintf(
-                _n(
-                    'Livello assegnato a %d utente',
-                    'Livello assegnato a %d utenti',
-                    $updated_count,
-                    'area-riservata'
-                ),
-                $updated_count
-            )
-        ));
+        $message = sprintf(
+            _n('Livello assegnato a %d utente.', 'Livello assegnato a %d utenti.', $updated, 'area-riservata'),
+            $updated
+        );
+
+        wp_send_json_success(array('message' => $message));
     }
 
     /**
-     * Ottiene statistiche del plugin
-     *
-     * @return array Statistiche
+     * Handler AJAX per pulizia database
      */
-    public static function get_plugin_stats() {
-        $levels = get_option('area_riservata_levels', array());
-        $protected_content = AreaRiservata_Meta_Boxes::get_protected_content_stats();
+    public function ajax_cleanup_database() {
+        // Verifica nonce
+        if (!wp_verify_nonce($_POST['nonce'], 'area_riservata_admin')) {
+            wp_die(__('Errore di sicurezza.', 'area-riservata'));
+        }
+
+        // Verifica permessi
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Non hai i permessi per questa azione.', 'area-riservata'));
+        }
+
+        $results = area_riservata_cleanup_orphaned_data();
         
-        // Conta utenti per livello
-        global $wpdb;
-        $user_stats = $wpdb->get_results(
-            "SELECT meta_value as level, COUNT(*) as count 
-             FROM {$wpdb->usermeta} 
-             WHERE meta_key = 'area_riservata_level' 
-             AND meta_value != '' 
-             GROUP BY meta_value",
-            OBJECT_K
+        $message = sprintf(
+            __('Pulizia completata: %d metadati post, %d metadati utenti, %d livelli non validi rimossi.', 'area-riservata'),
+            $results['orphaned_post_meta'],
+            $results['orphaned_user_meta'],
+            $results['invalid_levels']
         );
 
-        return array(
-            'total_levels' => count($levels),
-            'protected_posts' => array_sum($protected_content),
-            'protected_content_by_type' => $protected_content,
-            'users_by_level' => $user_stats,
-            'total_restricted_users' => array_sum(array_column($user_stats, 'count'))
-        );
+        wp_send_json_success(array('message' => $message));
+    }
+
+    /**
+     * Handler AJAX per import impostazioni
+     */
+    public function ajax_import_settings() {
+        // Verifica nonce
+        if (!wp_verify_nonce($_POST['nonce'], 'area_riservata_admin')) {
+            wp_die(__('Errore di sicurezza.', 'area-riservata'));
+        }
+
+        // Verifica permessi
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Non hai i permessi per questa azione.', 'area-riservata'));
+        }
+
+        $settings = json_decode(stripslashes($_POST['settings']), true);
+        $result = area_riservata_import_settings($settings);
+
+        if (is_wp_error($result)) {
+            wp_send_json_error(array('message' => $result->get_error_message()));
+        }
+
+        wp_send_json_success(array('message' => __('Configurazione importata con successo.', 'area-riservata')));
+    }
+
+    /**
+     * Handler AJAX per reset completo
+     */
+    public function ajax_reset_all_data() {
+        // Verifica nonce
+        if (!wp_verify_nonce($_POST['nonce'], 'area_riservata_admin')) {
+            wp_die(__('Errore di sicurezza.', 'area-riservata'));
+        }
+
+        // Verifica permessi
+        if (!current_user_can('manage_options')) {
+            wp_die(__('Non hai i permessi per questa azione.', 'area-riservata'));
+        }
+
+        global $wpdb;
+
+        try {
+            // Rimuove tutte le opzioni
+            delete_option('area_riservata_levels');
+            delete_option('area_riservata_level_descriptions');
+            delete_option('area_riservata_options');
+
+            // Rimuove tutti i metadati utenti
+            $wpdb->delete(
+                $wpdb->usermeta,
+                array('meta_key' => 'area_riservata_level'),
+                array('%s')
+            );
+
+            // Rimuove tutti i metadati post
+            $wpdb->delete(
+                $wpdb->postmeta,
+                array('meta_key' => '_area_riservata_levels'),
+                array('%s')
+            );
+
+            // Ricrea le opzioni predefinite
+            update_option('area_riservata_levels', array());
+            update_option('area_riservata_options', array(
+                'redirect_after_login' => home_url(),
+                'show_login_link' => true,
+                'custom_denied_message' => '',
+                'enable_logging' => false,
+                'remove_data_on_delete' => false
+            ));
+
+            wp_send_json_success(array('message' => __('Reset completato con successo.', 'area-riservata')));
+        } catch (Exception $e) {
+            wp_send_json_error(array('message' => $e->getMessage()));
+        }
+    }
+
+    /**
+     * Gestione export configurazione
+     */
+    public function handle_export_settings() {
+        if (isset($_GET['action']) && $_GET['action'] === 'export' && isset($_GET['page']) && $_GET['page'] === 'area-riservata-settings') {
+            if (!current_user_can('manage_options')) {
+                wp_die(__('Non hai i permessi per questa azione.', 'area-riservata'));
+            }
+
+            $settings = area_riservata_export_settings();
+            $filename = 'area-riservata-settings-' . date('Y-m-d-H-i-s') . '.json';
+
+            header('Content-Type: application/json');
+            header('Content-Disposition: attachment; filename="' . $filename . '"');
+            header('Cache-Control: no-cache, must-revalidate');
+            header('Expires: Mon, 26 Jul 1997 05:00:00 GMT');
+
+            echo json_encode($settings, JSON_PRETTY_PRINT);
+            exit;
+        }
+    }
+
+    /**
+     * Aggiunge azioni bulk per gli utenti
+     */
+    public function add_user_bulk_actions($actions) {
+        $levels = get_option('area_riservata_levels', array());
+
+        foreach ($levels as $level_id => $level_name) {
+            $actions['area_riservata_assign_' . $level_id] = sprintf(
+                __('Assegna livello: %s', 'area-riservata'),
+                $level_name
+            );
+        }
+
+        // Azione per rimuovere livelli
+        $actions['area_riservata_remove_level'] = __('Rimuovi livello accesso', 'area-riservata');
+
+        return $actions;
+    }
+
+    /**
+     * Gestisce le azioni bulk per gli utenti
+     */
+    public function handle_user_bulk_actions($redirect_to, $doaction, $user_ids) {
+        if (strpos($doaction, 'area_riservata_assign_') === 0) {
+            $level_id = str_replace('area_riservata_assign_', '', $doaction);
+            
+            foreach ($user_ids as $user_id) {
+                update_user_meta($user_id, 'area_riservata_level', $level_id);
+            }
+
+            $redirect_to = add_query_arg('area_riservata_assigned', count($user_ids), $redirect_to);
+        }
+
+        if ($doaction === 'area_riservata_remove_level') {
+            foreach ($user_ids as $user_id) {
+                delete_user_meta($user_id, 'area_riservata_level');
+            }
+
+            $redirect_to = add_query_arg('area_riservata_removed', count($user_ids), $redirect_to);
+        }
+
+        return $redirect_to;
+    }
+
+    /**
+     * Mostra notice amministrative
+     */
+    public function show_admin_notices() {
+        // Notice per assegnazioni bulk
+        if (isset($_GET['area_riservata_assigned'])) {
+            $count = intval($_GET['area_riservata_assigned']);
+            printf(
+                '<div class="notice notice-success is-dismissible"><p>%s</p></div>',
+                sprintf(
+                    _n('Livello assegnato a %d utente.', 'Livello assegnato a %d utenti.', $count, 'area-riservata'),
+                    $count
+                )
+            );
+        }
+
+        if (isset($_GET['area_riservata_removed'])) {
+            $count = intval($_GET['area_riservata_removed']);
+            printf(
+                '<div class="notice notice-success is-dismissible"><p>%s</p></div>',
+                sprintf(
+                    _n('Livello rimosso da %d utente.', 'Livello rimosso da %d utenti.', $count, 'area-riservata'),
+                    $count
+                )
+            );
+        }
+
+        // Mostra errori/successi dalle impostazioni
+        settings_errors('area_riservata');
     }
 }
